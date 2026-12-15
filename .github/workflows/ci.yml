@@ -1,0 +1,85 @@
+name: CI Pipeline
+
+on:
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    name: Tests and Security Checks
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - name: Install dependencies
+        working-directory: app
+        run: npm ci
+
+      - name: Run application tests
+        working-directory: app
+        run: npm test
+
+      - name: Dependency audit
+        working-directory: app
+        run: npm audit --audit-level=high
+
+      - name: Secret scanning
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Setup Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build application image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./app
+          tags: cloudsystem-app:ci
+          push: false
+          load: true
+          cache-from: type=gha,scope=app
+          cache-to: type=gha,mode=max,scope=app
+
+      - name: Build database image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./database
+          tags: cloudsystem-db:ci
+          push: false
+          load: true
+          cache-from: type=gha,scope=db
+          cache-to: type=gha,mode=max,scope=db
+
+      - name: Scan application image
+        uses: aquasecurity/trivy-action@0.36.0
+        with:
+          image-ref: cloudsystem-app:ci
+          format: table
+          exit-code: '1'
+          severity: 'HIGH,CRITICAL'
+          scanners: vuln
+
+      - name: Scan database image
+        uses: aquasecurity/trivy-action@0.36.0
+        with:
+          image-ref: cloudsystem-db:ci
+          format: table
+          exit-code: '1'
+          severity: 'HIGH,CRITICAL'
+          scanners: vuln
