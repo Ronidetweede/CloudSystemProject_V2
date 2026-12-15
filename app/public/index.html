@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>My Tasks - Cloudsystemen</title>
+    <link rel="stylesheet" href="style.css">
+    <script src="script.js" defer></script>
+</head>
+<body>
+
+    <main class="container">
+        <h1>My Tasks</h1>
+        <p>Cloudsystemen - DevSecOps Project</p>
+
+        <form id="task-form">
+            <input
+                type="text"
+                id="task-input"
+                placeholder="Enter a new task..."
+                maxlength="255"
+                required
+            >
+            <button type="submit">Add task</button>
+        </form>
+
+        <p id="message" role="status"></p>
+
+        <ul id="task-list"></ul>
+
+        <footer>
+            <p id="health">Checking database...</p>
+            <p>Version: <span id="version">Loading...</span></p>
+            <p>Deployed: <span id="uptime">Loading...</span></p>
+        </footer>
+    </main>
+
+</body>
+</html>
