@@ -1,0 +1,103 @@
+name: Deploy Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to deploy"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  packages: read
+
+concurrency:
+  group: production-deployment
+  cancel-in-progress: false
+
+env:
+  APP_IMAGE: ghcr.io/ronidetweede/cloudsystem-app
+  DB_IMAGE: ghcr.io/ronidetweede/cloudsystem-db
+
+jobs:
+  deploy:
+    name: Deploy to Azure VM
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate version
+        env:
+          CUSTOM_VERSION: ${{ inputs.version }}
+        run: |
+          VERSION="$CUSTOM_VERSION"
+
+          if [[ ! "$VERSION" =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$ ]]; then
+            echo "Invalid version tag"
+            exit 1
+          fi
+
+          if [[ "$VERSION" == "latest" ]]; then
+            echo "The latest tag is not allowed"
+            exit 1
+          fi
+
+          echo "APP_VERSION=$VERSION" >> "$GITHUB_ENV"
+
+      - name: Configure SSH
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.VPS_SSH_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+        run: |
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+
+          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/deploy_key
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+
+          chmod 600 ~/.ssh/deploy_key
+          chmod 644 ~/.ssh/known_hosts
+
+      - name: Copy configuration to VPS
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+        run: |
+          scp -o StrictHostKeyChecking=yes \
+            -i ~/.ssh/deploy_key \
+            compose.yaml Caddyfile \
+            "$VPS_USER@$VPS_HOST:/opt/cloudsystemen/"
+
+      - name: Deploy selected version
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+        run: |
+          ssh -o StrictHostKeyChecking=yes \
+            -i ~/.ssh/deploy_key \
+            "$VPS_USER@$VPS_HOST" \
+            bash -s -- "$APP_VERSION" <<'EOF'
+          set -e
+
+          cd /opt/cloudsystemen
+
+          export APP_VERSION="$1"
+          export APP_IMAGE=ghcr.io/ronidetweede/cloudsystem-app
+          export DB_IMAGE=ghcr.io/ronidetweede/cloudsystem-db
+          export DEPLOYED_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+
+          docker compose -f compose.yaml pull
+          docker compose -f compose.yaml up -d --no-build --wait
+          docker compose -f compose.yaml ps
+          EOF
+
+      - name: Verify deployment
+        run: |
+          curl --fail \
+            --retry 10 \
+            --retry-connrefused \
+            --retry-delay 5 \
+            https://ronicloudsystemen.polandcentral.cloudapp.azure.com/health
