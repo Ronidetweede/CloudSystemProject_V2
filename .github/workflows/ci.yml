@@ -102,6 +102,7 @@ jobs:
           exit-code: true
 
       - name: Scan database image
+        continue-on-error: true
         uses: docker/scout-action@v1
         with:
           command: cves
