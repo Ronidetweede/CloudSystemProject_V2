@@ -19,6 +19,11 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Secret scanning
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
@@ -27,21 +32,16 @@ jobs:
           cache-dependency-path: app/package-lock.json
 
       - name: Install dependencies
-        working-directory: app
+        working-directory: ./app
         run: npm ci
 
-      - name: Run application tests
-        working-directory: app
+      - name: Run tests
+        working-directory: ./app
         run: npm test
 
       - name: Dependency audit
-        working-directory: app
+        working-directory: ./app
         run: npm audit --audit-level=high
-
-      - name: Secret scanning
-        uses: gitleaks/gitleaks-action@v2
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Setup Docker Buildx
         uses: docker/setup-buildx-action@v3
@@ -50,9 +50,8 @@ jobs:
         uses: docker/build-push-action@v6
         with:
           context: ./app
-          tags: cloudsystem-app:ci
-          push: false
           load: true
+          tags: cloudsystem-app:ci
           cache-from: type=gha,scope=app
           cache-to: type=gha,mode=max,scope=app
 
@@ -60,26 +59,29 @@ jobs:
         uses: docker/build-push-action@v6
         with:
           context: ./database
-          tags: cloudsystem-db:ci
-          push: false
           load: true
+          tags: cloudsystem-db:ci
           cache-from: type=gha,scope=db
           cache-to: type=gha,mode=max,scope=db
 
-      - name: Scan application image
-        uses: aquasecurity/trivy-action@v0.36.0
+      - name: Login to Docker Hub
+        uses: docker/login-action@v3
         with:
-          image-ref: cloudsystem-app:ci
-          format: table
-          exit-code: '1'
-          severity: 'HIGH,CRITICAL'
-          scanners: vuln
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Scan application image
+        uses: docker/scout-action@v1
+        with:
+          command: cves
+          image: local://cloudsystem-app:ci
+          only-severities: critical,high
+          exit-code: true
 
       - name: Scan database image
-        uses: aquasecurity/trivy-action@v0.36.0
+        uses: docker/scout-action@v1
         with:
-          image-ref: cloudsystem-db:ci
-          format: table
-          exit-code: '1'
-          severity: 'HIGH,CRITICAL'
-          scanners: vuln
+          command: cves
+          image: local://cloudsystem-db:ci
+          only-severities: critical,high
+          exit-code: true
