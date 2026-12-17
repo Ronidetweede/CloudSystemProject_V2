@@ -1,76 +1,82 @@
-const express = require('express');
-const path = require('path');
-const pool = require('./db');
+const express = require("express");
+const path = require("path");
+const db = require("./db");
 
 const app = express();
-const PORT = 3000;
+const port = 3000;
+
+const deployedAt = process.env.DEPLOYED_AT || new Date().toISOString();
 
 app.use(express.json());
-app.use(express.static(path.join(__dirname, 'public')));
+app.use(express.static(path.join(__dirname, "public")));
 
-// Taken ophalen
-app.get('/api/tasks', async (req, res) => {
+app.get("/api/tasks", async (req, res) => {
     try {
-        const result = await pool.query(
-            'SELECT * FROM tasks ORDER BY id DESC'
-        );
+        const tasks = await db.collection("tasks")
+            .find()
+            .sort({ _id: -1 })
+            .toArray();
 
-        res.json(result.rows);
+        res.json(tasks);
     } catch (error) {
-        res.status(500).json({ error: 'Database error' });
+        res.status(500).json({ error: "Could not retrieve tasks" });
     }
 });
 
-// Taak toevoegen
-app.post('/api/tasks', async (req, res) => {
+app.post("/api/tasks", async (req, res) => {
     const { title } = req.body;
 
-    if (typeof title !== 'string' || !title.trim() || title.length > 255) {
-        return res.status(400).json({ error: 'Invalid title' });
+    if (
+        typeof title !== "string" ||
+        title.trim().length === 0 ||
+        title.trim().length > 255
+    ) {
+        return res.status(400).json({ error: "Invalid task title" });
     }
 
     try {
-        const result = await pool.query(
-            'INSERT INTO tasks (title) VALUES ($1) RETURNING *',
-            [title.trim()]
-        );
+        const task = {
+            title: title.trim(),
+            created_at: new Date()
+        };
 
-        res.status(201).json(result.rows[0]);
+        const result = await db.collection("tasks").insertOne(task);
+
+        res.status(201).json({
+            ...task,
+            _id: result.insertedId
+        });
     } catch (error) {
-        res.status(500).json({ error: 'Database error' });
+        res.status(500).json({ error: "Could not create task" });
     }
 });
 
-// Healthcheck
-app.get('/health', async (req, res) => {
+app.get("/health", async (req, res) => {
     try {
-        await pool.query('SELECT 1');
+        await db.command({ ping: 1 }, { timeoutMS: 2000 });
 
-        res.json({
-            status: 'healthy',
-            database: 'connected'
+        res.status(200).json({
+            status: "healthy",
+            database: "connected"
         });
     } catch (error) {
         res.status(503).json({
-            status: 'unhealthy',
-            database: 'disconnected'
+            status: "unhealthy",
+            database: "disconnected"
         });
     }
 });
 
-// Versie en deploymentinformatie
-const deployedAt = process.env.DEPLOYED_AT || new Date().toISOString();
-
-app.get('/api/info', (req, res) => {
+app.get("/api/info", (req, res) => {
     res.json({
-        version: process.env.APP_VERSION || 'development',
-        deployedAt: deployedAt
+        version: process.env.APP_VERSION || "development",
+        deployedAt
     });
 });
 
 if (require.main === module) {
-    app.listen(PORT, '0.0.0.0', () => {
-        console.log(`Server running on port ${PORT}`);
+    app.listen(port, () => {
+        console.log(`Server running on port ${port}`);
     });
 }
 

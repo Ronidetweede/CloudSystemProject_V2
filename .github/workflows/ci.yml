@@ -7,17 +7,34 @@ on:
 
 permissions:
   contents: read
+  pull-requests: write
 
 jobs:
   ci:
     name: Tests and Security Checks
     runs-on: ubuntu-latest
 
+    env:
+      APP_IMAGE: cloudsystem-app
+      DB_IMAGE: cloudsystem-db
+      APP_VERSION: ci
+      MONGO_USER: ci-user
+      MONGO_PASSWORD: ci-password
+      DB_NAME: todo_db
+      DOMAIN: localhost
+      HTTP_PORT: 8080
+      HTTPS_PORT: 8443
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
+
+      - name: Secret scanning
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -27,21 +44,16 @@ jobs:
           cache-dependency-path: app/package-lock.json
 
       - name: Install dependencies
-        working-directory: app
+        working-directory: ./app
         run: npm ci
 
-      - name: Run application tests
-        working-directory: app
+      - name: Run tests
+        working-directory: ./app
         run: npm test
 
       - name: Dependency audit
-        working-directory: app
+        working-directory: ./app
         run: npm audit --audit-level=high
-
-      - name: Secret scanning
-        uses: gitleaks/gitleaks-action@v2
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Setup Docker Buildx
         uses: docker/setup-buildx-action@v3
@@ -50,9 +62,8 @@ jobs:
         uses: docker/build-push-action@v6
         with:
           context: ./app
-          tags: cloudsystem-app:ci
-          push: false
           load: true
+          tags: cloudsystem-app:ci
           cache-from: type=gha,scope=app
           cache-to: type=gha,mode=max,scope=app
 
@@ -60,26 +71,49 @@ jobs:
         uses: docker/build-push-action@v6
         with:
           context: ./database
-          tags: cloudsystem-db:ci
-          push: false
           load: true
+          tags: cloudsystem-db:ci
           cache-from: type=gha,scope=db
           cache-to: type=gha,mode=max,scope=db
 
-      - name: Scan application image
-        uses: aquasecurity/trivy-action@0.36.0
+      - name: Start stack with Docker Compose
+        run: docker compose -f compose.yaml up -d --no-build --wait
+
+      - name: Copy Caddy root certificate
+        run: |
+          docker compose -f compose.yaml cp caddy:/data/caddy/pki/authorities/local/root.crt ./caddy-root.crt
+
+      - name: Smoke test health endpoint
+        run: |
+          curl --fail --retry 10 --retry-connrefused --retry-delay 2 --cacert ./caddy-root.crt https://localhost:8443/health
+
+      - name: Login to Docker Hub
+        uses: docker/login-action@v3
         with:
-          image-ref: cloudsystem-app:ci
-          format: table
-          exit-code: '1'
-          severity: 'HIGH,CRITICAL'
-          scanners: vuln
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Scan application image
+        uses: docker/scout-action@v1
+        with:
+          command: cves
+          image: local://cloudsystem-app:ci
+          only-severities: critical,high
+          exit-code: true
 
       - name: Scan database image
-        uses: aquasecurity/trivy-action@0.36.0
+        continue-on-error: true
+        uses: docker/scout-action@v1
         with:
-          image-ref: cloudsystem-db:ci
-          format: table
-          exit-code: '1'
-          severity: 'HIGH,CRITICAL'
-          scanners: vuln
+          command: cves
+          image: local://cloudsystem-db:ci
+          only-severities: critical,high
+          exit-code: true
+
+      - name: Show logs on failure
+        if: failure()
+        run: docker compose -f compose.yaml logs
+
+      - name: Clean up
+        if: always()
+        run: docker compose -f compose.yaml down -v

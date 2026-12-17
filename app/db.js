@@ -1,11 +1,12 @@
-const { Pool } = require('pg');
+const { MongoClient } = require("mongodb");
 
-const pool = new Pool({
-    host: process.env.DB_HOST,
-    port: 5432,
-    user: process.env.DB_USER,
-    password: process.env.DB_PASSWORD,
-    database: process.env.DB_NAME
-});
+const client = new MongoClient(
+    process.env.MONGO_URL || "mongodb://localhost:27017/todo_db",
+    {
+        serverSelectionTimeoutMS: 2000
+    }
+);
 
-module.exports = pool;  
+const db = client.db(process.env.DB_NAME || "todo_db");
+
+module.exports = db;
