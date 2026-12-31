@@ -31,10 +31,10 @@ services:
           --password "$$MONGO_INITDB_ROOT_PASSWORD"
           --authenticationDatabase admin
           --eval "db.getSiblingDB('todo_db').tasks.findOne()"
-      interval: 5s
-      timeout: 5s
-      retries: 12
-      start_period: 30s
+      interval: 30s
+      timeout: 30s
+      retries: 5
+      start_period: 120s
     networks:
       - backend
     restart: unless-stopped
@@ -64,6 +64,8 @@ services:
       GRAFANA_REMOTE_WRITE_URL: ${GRAFANA_REMOTE_WRITE_URL:-}
       GRAFANA_USERNAME: ${GRAFANA_USERNAME:-}
       GRAFANA_API_TOKEN: ${GRAFANA_API_TOKEN:-}
+      GOMEMLIMIT: 100MiB
+      GOGC: "50"
     volumes:
       - ./config.alloy:/etc/alloy/config.alloy:ro
       - /var/run/docker.sock:/var/run/docker.sock:ro
