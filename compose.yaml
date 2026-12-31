@@ -56,12 +56,43 @@ services:
       - frontend
     restart: unless-stopped
 
+  alloy:
+    image: grafana/alloy:latest
+    profiles:
+      - monitoring
+    environment:
+      GRAFANA_REMOTE_WRITE_URL: ${GRAFANA_REMOTE_WRITE_URL:-}
+      GRAFANA_USERNAME: ${GRAFANA_USERNAME:-}
+      GRAFANA_API_TOKEN: ${GRAFANA_API_TOKEN:-}
+    volumes:
+      - ./config.alloy:/etc/alloy/config.alloy:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - /proc:/host/proc:ro
+      - /sys:/host/sys:ro
+      - /:/host/root:ro
+      - /:/rootfs:ro
+      - /sys:/sys:ro
+      - /var/lib/docker:/var/lib/docker:ro
+      - /run:/run:ro
+      - alloy-data:/var/lib/alloy/data
+    privileged: true
+    command:
+      - run
+      - --server.http.listen-addr=127.0.0.1:12345
+      - --storage.path=/var/lib/alloy/data
+      - /etc/alloy/config.alloy
+    networks:
+      - monitoring
+    restart: unless-stopped
+
 networks:
   frontend:
   backend:
     internal: true
+  monitoring:
 
 volumes:
   mongo-data:
   caddy-data:
   caddy-config:
+  alloy-data:

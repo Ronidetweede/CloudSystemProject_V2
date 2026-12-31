@@ -16,13 +16,9 @@ concurrency:
   group: production-deployment
   cancel-in-progress: false
 
-env:
-  APP_IMAGE: ghcr.io/ronidetweede/cloudsystem-app
-  DB_IMAGE: ghcr.io/ronidetweede/cloudsystem-db
-
 jobs:
   deploy:
-    name: Deploy to Azure VM
+    name: Deploy to Azure
     runs-on: ubuntu-latest
 
     steps:
@@ -31,9 +27,9 @@ jobs:
 
       - name: Validate version
         env:
-          CUSTOM_VERSION: ${{ inputs.version }}
+          SELECTED_VERSION: ${{ inputs.version }}
         run: |
-          VERSION="$CUSTOM_VERSION"
+          VERSION="$SELECTED_VERSION"
 
           if [[ ! "$VERSION" =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$ ]]; then
             echo "Invalid version tag"
@@ -49,26 +45,25 @@ jobs:
 
       - name: Configure SSH
         env:
-          SSH_PRIVATE_KEY: ${{ secrets.VPS_SSH_KEY }}
-          SSH_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
         run: |
           mkdir -p ~/.ssh
-          chmod 700 ~/.ssh
 
-          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/deploy_key
-          printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
-
+          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/deploy_key
           chmod 600 ~/.ssh/deploy_key
-          chmod 644 ~/.ssh/known_hosts
+
+          printf '%s\n' "$VPS_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/known_hosts
 
       - name: Copy configuration to VPS
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
           VPS_USER: ${{ secrets.VPS_USER }}
         run: |
-          scp -o StrictHostKeyChecking=yes \
-            -i ~/.ssh/deploy_key \
-            compose.yaml Caddyfile \
+          scp -i ~/.ssh/deploy_key \
+            -o StrictHostKeyChecking=yes \
+            compose.yaml Caddyfile config.alloy \
             "$VPS_USER@$VPS_HOST:/opt/cloudsystemen/"
 
       - name: Deploy selected version
@@ -76,10 +71,11 @@ jobs:
           VPS_HOST: ${{ secrets.VPS_HOST }}
           VPS_USER: ${{ secrets.VPS_USER }}
         run: |
-          ssh -o StrictHostKeyChecking=yes \
-            -i ~/.ssh/deploy_key \
+          ssh -i ~/.ssh/deploy_key \
+            -o StrictHostKeyChecking=yes \
             "$VPS_USER@$VPS_HOST" \
             bash -s -- "$APP_VERSION" <<'EOF'
+
           set -e
 
           cd /opt/cloudsystemen
@@ -89,15 +85,21 @@ jobs:
           export DB_IMAGE=ghcr.io/ronidetweede/cloudsystem-db
           export DEPLOYED_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 
-          docker compose -f compose.yaml pull
-          docker compose -f compose.yaml up -d --no-build --wait
-          docker compose -f compose.yaml ps
+          docker compose -f compose.yaml --profile monitoring pull
+
+          docker compose -f compose.yaml --profile monitoring up \
+            -d --no-build --wait
+
+          docker compose -f compose.yaml --profile monitoring ps
+
           EOF
 
       - name: Verify deployment
         run: |
           curl --fail \
             --retry 10 \
-            --retry-connrefused \
+            --retry-all-errors \
             --retry-delay 5 \
+            --connect-timeout 10 \
+            --max-time 30 \
             https://ronicloudsystemen.polandcentral.cloudapp.azure.com/health
