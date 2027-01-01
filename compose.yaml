@@ -1,3 +1,4 @@
+
 services:
   app:
     image: ${APP_IMAGE:-cloudsystem-app}:${APP_VERSION:-development}
@@ -57,7 +58,7 @@ services:
     restart: unless-stopped
 
   alloy:
-    image: grafana/alloy:latest
+    image: grafana/alloy:v1.23.0
     profiles:
       - monitoring
     environment:
